@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>シンプルHDMIキャプチャビューア</title>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    color: #eee;
+    font-family: system-ui, "Yu Gothic UI", Meiryo, sans-serif;
+  }
+
+  button, select, input {
+    font: inherit;
+  }
+
+  button, select {
+    min-height: 38px;
+    padding: 7px 11px;
+    color: #eee;
+    background: #292929;
+    border: 1px solid #666;
+    border-radius: 7px;
+    font-size: 14px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:hover {
+    background: #414141;
+  }
+
+  button:disabled, select:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+
+  button.primary {
+    color: #071320;
+    background: #8ac6ff;
+    border-color: #8ac6ff;
+    font-weight: bold;
+  }
+
+  button.attention {
+    color: #1a1200;
+    background: #ffd478;
+    border-color: #ffd478;
+  }
+
+  #app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: #000;
+  }
+
+  #app:fullscreen {
+    width: 100vw;
+    height: 100vh;
+  }
+
+  #screen {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #000;
+  }
+
+  #video {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: block;
+    max-width: none;
+    max-height: none;
+    object-fit: fill;
+    background: #000;
+  }
+
+  #message {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(90%, 680px);
+    padding: 20px;
+    text-align: center;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    border-radius: 12px;
+    background: #111d;
+    pointer-events: none;
+  }
+
+  #status {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    max-height: 35%;
+    overflow: auto;
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #111d;
+    color: #ddd;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    transition: opacity .2s;
+  }
+
+  #toolbar {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    padding: 10px;
+    border: 1px solid #555;
+    border-radius: 12px;
+    background: #181818ef;
+    transition: opacity .2s;
+  }
+
+  #toolbar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+  }
+
+  #volume {
+    width: 105px;
+    accent-color: #8ac6ff;
+  }
+
+  #volumeText {
+    min-width: 36px;
+  }
+
+  #settings {
+    position: absolute;
+    top: 100px;
+    right: 12px;
+    width: min(540px, calc(100% - 24px));
+    max-height: calc(100% - 220px);
+    overflow: auto;
+    padding: 17px;
+    border: 1px solid #666;
+    border-radius: 12px;
+    background: #191919f5;
+    z-index: 2;
+  }
+
+  #settings h2 {
+    margin: 0 0 16px;
+    font-size: 17px;
+  }
+
+  #settings label {
+    display: grid;
+    gap: 7px;
+    margin-bottom: 15px;
+    font-size: 14px;
+  }
+
+  #settings select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #settings p {
+    margin: 13px 0 0;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #bbb;
+  }
+
+  #settings .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #app.idle {
+    cursor: none;
+  }
+
+  #app.idle #toolbar,
+  #app.idle #status {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (max-width: 700px) {
+    #toolbar {
+      width: calc(100% - 16px);
+      bottom: 8px;
+      padding: 8px;
+    }
+
+    #settings {
+      top: 95px;
+      max-height: calc(100% - 250px);
+    }
+  }
+</style>
+</head>
+
+<body>
+<div id="app">
+
+  <div id="screen">
+    <video id="video" autoplay playsinline></video>
+
+    <div id="message">キャプチャを接続して「開始／再接続」を押してください。
+
+映像をダブルクリックすると全画面を切り替えます。
+16:9／4:3は元ソースに関係なく強制適用します。
+映像は1920x1080を優先要求します。</div>
+  </div>
+
+  <p id="status" role="status">未接続</p>
+
+  <section id="settings" hidden>
+    <h2>接続設定</h2>
+
+    <label>
+      映像入力
+      <select id="videoDevice">
+        <option value="auto">自動（キャプチャ優先）</option>
+      </select>
+    </label>
+
+    <label>
+      音声入力
+      <select id="audioDevice">
+        <option value="auto">自動（キャプチャ優先）</option>
+        <option value="off">音声なし</option>
+      </select>
+    </label>
+
+    <label>
+      音声の取得方式
+      <select id="audioMode">
+        <option value="raw">音声補正OFF（既定）</option>
+        <option value="original">初版と同じ（ブラウザ既定）</option>
+      </select>
+    </label>
+
+    <div class="buttons">
+      <button id="refresh" type="button">入力一覧を更新</button>
+      <button id="closeSettings" type="button">閉じる</button>
+    </div>
+
+    <p>
+      現在の既定は「音声補正OFF」です。
+      これで正常に出ているなら、そのまま使ってください。
+      比較したい時だけ「初版と同じ」に戻せます。
+    </p>
+
+    <p>
+      映像は1920x1080 / 30fps を優先要求します。
+      実際に取得できた解像度は上部ステータスに表示されます。
+      キャプチャ機器側がFHDで返さない場合は、表示だけでは本当のFHDにはなりません。
+    </p>
+
+    <p>
+      音声入力にはキャプチャの音声を選んでください。
+      自動選択で内蔵マイクが選ばれた場合は手動で変更してください。
+    </p>
+  </section>
+
+  <div id="toolbar">
+    <button id="start" class="primary" type="button">
+      開始／再接続
+    </button>
+
+    <button id="stop" type="button">停止</button>
+
+    <select id="ratio" aria-label="表示比率">
+      <option value="16:9">16:9</option>
+      <option value="4:3">4:3</option>
+    </select>
+
+    <label>
+      音量
+      <input id="volume" type="range"
+             min="0" max="100" step="1" value="70">
+      <span id="volumeText">70%</span>
+    </label>
+
+    <button id="playSound" type="button">音声ON／再生</button>
+    <button id="fullscreen" type="button">全画面</button>
+    <button id="openSettings" type="button">接続設定</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+
+  const app = $("app");
+  const screen = $("screen");
+  const video = $("video");
+  const videoDevice = $("videoDevice");
+  const audioDevice = $("audioDevice");
+  const audioMode = $("audioMode");
+  const volume = $("volume");
+  const ratio = $("ratio");
+
+  const storageKey = "capture-viewer-simple-rebuild-2";
+
+  let stream = null;
+  let devices = [];
+  let permissionReady = false;
+  let busy = false;
+  let operation = 0;
+  let needsPlay = false;
+  let notice = "未接続";
+  let hideTimer = null;
+  let deviceTimer = null;
+
+  function stopTracks(target) {
+    if (target) {
+      target.getTracks().forEach(track => track.stop());
+    }
+  }
+
+  function formatError(error) {
+    return (error.name || "Error") + ": " +
+      (error.message || String(error));
+  }
+
+  function showMessage(text) {
+    $("message").textContent = text;
+    $("message").hidden = false;
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({
+        ratio: ratio.value,
+        volume: Number(volume.value),
+        audioMode: audioMode.value
+      }));
+    } catch (_) {}
+  }
+
+  function restoreSettings() {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(storageKey) || "{}"
+      );
+
+      if (saved.ratio === "16:9" || saved.ratio === "4:3") {
+        ratio.value = saved.ratio;
+      }
+
+      if (typeof saved.volume === "number" &&
+          Number.isFinite(saved.volume)) {
+        volume.value = Math.max(0, Math.min(100, saved.volume));
+      }
+
+      if (saved.audioMode === "raw" || saved.audioMode === "original") {
+        audioMode.value = saved.audioMode;
+      } else {
+        audioMode.value = "raw";
+      }
+    } catch (_) {
+      audioMode.value = "raw";
+    }
+  }
+
+  function updateStatus() {
+    const lines = [];
+
+    if (stream) {
+      const vt = stream.getVideoTracks()[0];
+      const at = stream.getAudioTracks()[0];
+      const vs = vt ? vt.getSettings() : {};
+
+      lines.push(
+        "映像：" + (vt ? vt.label : "なし") +
+        " ／ " + (vs.width || "?") + "×" + (vs.height || "?") +
+        " ／ " + ((vs.frameRate && Math.round(vs.frameRate)) || "?") + "fps" +
+        " ／ 表示 " + ratio.value
+      );
+
+      let audioState = "トラックなし";
+
+      if (at) {
+        if (at.readyState === "ended") {
+          audioState = "入力終了";
+        } else if (at.muted) {
+          audioState = "入力から音声データが届いていない状態";
+        } else if (video.muted) {
+          audioState = "ミュート";
+        } else if (Number(volume.value) === 0) {
+          audioState = "音量0";
+        } else if (video.paused) {
+          audioState = "再生待ち";
+        } else {
+          audioState = "再生処理中";
+        }
+      }
+
+      lines.push(
+        "音声：" + (at ? at.label : "なし") +
+        " ／ " + audioState +
+        " ／ 音量 " + volume.value + "%" +
+        " ／ 方式 " + (audioMode.value === "raw" ? "補正OFF" : "初版と同じ")
+      );
+    }
+
+    if (notice) lines.push(notice);
+
+    $("status").textContent = lines.join("\n");
+    $("playSound").classList.toggle("attention", needsPlay);
+  }
+
+  function setBusy(value) {
+    busy = value;
+
+    [
+      "start",
+      "refresh",
+      "videoDevice",
+      "audioDevice",
+      "audioMode",
+      "playSound"
+    ].forEach(id => {
+      $(id).disabled = value;
+    });
+  }
+
+  function releaseStream() {
+    const old = stream;
+    stream = null;
+
+    video.pause();
+    video.srcObject = null;
+    stopTracks(old);
+  }
+
+  function stopCapture() {
+    ++operation;
+    releaseStream();
+    setBusy(false);
+    needsPlay = false;
+    notice = "停止しました";
+    showMessage("停止しました。\n「開始／再接続」で再開できます。");
+    updateStatus();
+    wake();
+  }
+
+  function fitVideo() {
+    const r = ratio.value === "4:3" ? 4 / 3 : 16 / 9;
+    const width = Math.min(
+      screen.clientWidth,
+      screen.clientHeight * r
+    );
+
+    video.style.width = width + "px";
+    video.style.height = (width / r) + "px";
+  }
+
+  function applyVolume() {
+    video.volume = Number(volume.value) / 100;
+    $("volumeText").textContent = volume.value + "%";
+    updateStatus();
+  }
+
+  function captureScore(label) {
+    const text = (label || "").toLowerCase();
+    let score = 0;
+
+    if (/hdmi|capture|キャプチャ|easycap|usbtv/.test(text)) score += 100;
+    if (/usb video|av to usb/.test(text)) score += 80;
+    if (/usb digital audio|digital audio interface/.test(text)) score += 70;
+    if (/デジタル.*オーディオ.*インターフェ/.test(text)) score += 70;
+    if (/usb.*audio|usb.*オーディオ/.test(text)) score += 30;
+    if (/stereo mix|ステレオ.*ミキサー|loopback/.test(text)) score -= 100;
+
+    return score;
+  }
+
+  function fillSelect(select, list, baseOptions) {
+    const previous = select.value;
+    select.replaceChildren();
+
+    baseOptions.forEach(([label, value]) => {
+      select.add(new Option(label, value));
+    });
+
+    list.forEach((device, index) => {
+      select.add(new Option(
+        device.label || ("入力 " + (index + 1) + "（名称未許可）"),
+        device.deviceId
+      ));
+    });
+
+    if ([...select.options].some(option => option.value === previous)) {
+      select.value = previous;
+    }
+  }
+
+  async function refreshDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      throw new Error("デバイス一覧を取得できない環境です。");
+    }
+
+    devices = await navigator.mediaDevices.enumerateDevices();
+
+    const videos = devices.filter(device =>
+      device.kind === "videoinput" && device.deviceId
+    );
+
+    const audios = devices.filter(device =>
+      device.kind === "audioinput" &&
+      device.deviceId &&
+      device.deviceId !== "default" &&
+      device.deviceId !== "communications"
+    );
+
+    videos.sort((a, b) =>
+      captureScore(b.label) - captureScore(a.label)
+    );
+
+    audios.sort((a, b) =>
+      captureScore(b.label) - captureScore(a.label)
+    );
+
+    fillSelect(videoDevice, videos, [
+      ["自動（キャプチャ優先）", "auto"]
+    ]);
+
+    fillSelect(audioDevice, audios, [
+      ["自動（キャプチャ優先）", "auto"],
+      ["音声なし", "off"]
+    ]);
+  }
+
+  function pickVideoId() {
+    if (videoDevice.value !== "auto") {
+      return videoDevice.value;
+    }
+
+    const videos = devices
+      .filter(device =>
+        device.kind === "videoinput" && device.deviceId
+      )
+      .sort((a, b) =>
+        captureScore(b.label) - captureScore(a.label)
+      );
+
+    return videos[0]?.deviceId || "";
+  }
+
+  function pickAudioId(videoId) {
+    if (audioDevice.value === "off") return "";
+
+    if (audioDevice.value !== "auto") {
+      return audioDevice.value;
+    }
+
+    const audios = devices.filter(device =>
+      device.kind === "audioinput" &&
+      device.deviceId &&
+      device.deviceId !== "default" &&
+      device.deviceId !== "communications"
+    );
+
+    const selectedVideo = devices.find(device =>
+      device.kind === "videoinput" &&
+      device.deviceId === videoId
+    );
+
+    if (selectedVideo?.groupId) {
+      const sameGroup = audios.filter(device =>
+        device.groupId === selectedVideo.groupId
+      );
+
+      if (sameGroup.length === 1) {
+        return sameGroup[0].deviceId;
+      }
+    }
+
+    audios.sort((a, b) =>
+      captureScore(b.label) - captureScore(a.label)
+    );
+
+    return audios[0]?.deviceId || "";
+  }
+
+  function makeAudioConstraints(audioId) {
+    if (audioDevice.value === "off") return false;
+
+    const constraints = {};
+
+    if (audioId) {
+      constraints.deviceId = { exact: audioId };
+    }
+
+    if (audioMode.value === "raw") {
+      constraints.echoCancellation = false;
+      constraints.noiseSuppression = false;
+      constraints.autoGainControl = false;
+    }
+
+    return Object.keys(constraints).length
+      ? constraints
+      : true;
+  }
+
+  async function preparePermission(ticket) {
+    let temporary = null;
+
+    try {
+      try {
+        temporary = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: audioDevice.value !== "off"
+        });
+      } catch (error) {
+        if (ticket !== operation) return;
+
+        temporary = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false
+        });
+      }
+    } finally {
+      stopTracks(temporary);
+    }
+
+    if (ticket === operation) {
+      permissionReady = true;
+    }
+  }
+
+  async function startCapture() {
+    if (busy) return;
+
+    const ticket = ++operation;
+    let incoming = null;
+    let audioError = "";
+
+    setBusy(true);
+    releaseStream();
+    needsPlay = false;
+    notice = "入力を確認しています…";
+    showMessage("接続中です。\n許可画面が出たら許可してください。");
+    updateStatus();
+    wake();
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+          "機器へのアクセスを利用できません。対応ブラウザで開いてください。"
+        );
+      }
+
+      if (!permissionReady) {
+        await preparePermission(ticket);
+      }
+
+      if (ticket !== operation) return;
+
+      await refreshDevices();
+      if (ticket !== operation) return;
+
+      const videoId = pickVideoId();
+      const audioId = pickAudioId(videoId);
+
+      const videoConstraints = videoId
+        ? {
+            deviceId: { exact: videoId },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 }
+          }
+        : {
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 }
+          };
+
+      const audioConstraints = makeAudioConstraints(audioId);
+
+      notice = "映像と音声を接続しています…";
+      updateStatus();
+
+      try {
+        incoming = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: audioConstraints
+        });
+      } catch (error) {
+        if (ticket !== operation) return;
+
+        if (audioConstraints === false) throw error;
+
+        audioError = formatError(error);
+
+        incoming = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false
+        });
+      }
+
+      if (ticket !== operation) return;
+
+      stream = incoming;
+      incoming = null;
+
+      const attachedStream = stream;
+
+      video.srcObject = attachedStream;
+      video.defaultMuted = false;
+      video.muted = false;
+      applyVolume();
+      fitVideo();
+
+      attachedStream.getTracks().forEach(track => {
+        track.addEventListener("mute", updateStatus);
+        track.addEventListener("unmute", updateStatus);
+
+        track.addEventListener("ended", () => {
+          if (stream !== attachedStream) return;
+
+          if (track.kind === "video") {
+            stopCapture();
+            notice = "映像入力が切断されました。";
+            updateStatus();
+          } else {
+            notice = "音声入力が切断されました。再接続してください。";
+            updateStatus();
+            wake();
+          }
+        });
+      });
+
+      if (audioError) {
+        notice =
+          "音声取得に失敗したため映像のみ表示します。\n" +
+          audioError +
+          "\n接続設定で音声入力を確認し、再接続してください。";
+      } else if (audioConstraints === false) {
+        notice = "「音声なし」が選択されています。";
+      } else {
+        notice = "接続済み。ダブルクリックで全画面切り替え。";
+      }
+
+      $("message").hidden = true;
+
+      try {
+        await video.play();
+
+        if (ticket !== operation) return;
+        needsPlay = false;
+      } catch (error) {
+        if (ticket !== operation) return;
+
+        needsPlay = true;
+
+        showMessage(
+          "入力には接続できました。\n" +
+          "下の「音声ON／再生」を押してください。"
+        );
+
+        notice += "\n再生待ち：" + formatError(error);
+      }
+
+      updateStatus();
+    } catch (error) {
+      if (ticket !== operation) return;
+
+      releaseStream();
+      needsPlay = false;
+      notice = "接続エラー：" + formatError(error);
+
+      showMessage(
+        notice +
+        "\n接続設定で映像・音声の入力を確認してください。"
+      );
+
+      updateStatus();
+    } finally {
+      stopTracks(incoming);
+
+      if (ticket === operation) {
+        setBusy(false);
+        wake();
+      }
+    }
+  }
+
+  function playWithSound() {
+    if (!stream) {
+      notice = "先に「開始／再接続」を押してください。";
+      updateStatus();
+      return;
+    }
+
+    const ticket = operation;
+
+    if (Number(volume.value) === 0) {
+      volume.value = "70";
+    }
+
+    video.defaultMuted = false;
+    video.muted = false;
+    applyVolume();
+    saveSettings();
+
+    const result = video.play();
+
+    result.then(() => {
+      if (ticket !== operation) return;
+
+      needsPlay = false;
+      $("message").hidden = true;
+
+      if (stream.getAudioTracks().length) {
+        notice = "音付き再生を開始しました。";
+      } else {
+        notice =
+          "映像を再生していますが、音声トラックがありません。\n" +
+          "接続設定で音声入力を選んで再接続してください。";
+      }
+
+      updateStatus();
+      wake();
+    }).catch(error => {
+      if (ticket !== operation) return;
+
+      needsPlay = true;
+      notice = "再生エラー：" + formatError(error);
+      updateStatus();
+      wake();
+    });
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (app.requestFullscreen) {
+        await app.requestFullscreen();
+      } else {
+        throw new Error("この環境は全画面表示に対応していません。");
+      }
+    } catch (error) {
+      notice = "全画面エラー：" + formatError(error);
+      updateStatus();
+    }
+
+    wake();
+  }
+
+  function wake() {
+    app.classList.remove("idle");
+    clearTimeout(hideTimer);
+
+    if (
+      document.fullscreenElement === app &&
+      stream &&
+      !busy &&
+      !needsPlay &&
+      $("settings").hidden
+    ) {
+      hideTimer = setTimeout(() => {
+        if (
+          document.fullscreenElement === app &&
+          stream &&
+          !busy &&
+          !needsPlay &&
+          $("settings").hidden &&
+          !$("toolbar").matches(":hover")
+        ) {
+          app.classList.add("idle");
+        }
+      }, 3000);
+    }
+  }
+
+  $("start").addEventListener("click", startCapture);
+  $("stop").addEventListener("click", stopCapture);
+  $("playSound").addEventListener("click", playWithSound);
+  $("fullscreen").addEventListener("click", toggleFullscreen);
+
+  screen.addEventListener("dblclick", toggleFullscreen);
+
+  ratio.addEventListener("change", () => {
+    fitVideo();
+    saveSettings();
+    updateStatus();
+    wake();
+  });
+
+  volume.addEventListener("input", () => {
+    applyVolume();
+    saveSettings();
+    wake();
+  });
+
+  $("openSettings").addEventListener("click", () => {
+    $("settings").hidden = !$("settings").hidden;
+    wake();
+  });
+
+  $("closeSettings").addEventListener("click", () => {
+    $("settings").hidden = true;
+    wake();
+  });
+
+  $("refresh").addEventListener("click", async () => {
+    if (busy) return;
+
+    try {
+      await refreshDevices();
+      notice = "入力一覧を更新しました。";
+    } catch (error) {
+      notice = "一覧取得エラー：" + formatError(error);
+    }
+
+    updateStatus();
+    wake();
+  });
+
+  [videoDevice, audioDevice, audioMode].forEach(select => {
+    select.addEventListener("change", () => {
+      saveSettings();
+
+      if (stream) {
+        startCapture();
+      } else {
+        notice = "設定を変更しました。「開始／再接続」を押してください。";
+        updateStatus();
+      }
+
+      wake();
+    });
+  });
+
+  video.addEventListener("playing", () => {
+    if (!stream) return;
+
+    needsPlay = false;
+    $("message").hidden = true;
+    updateStatus();
+    wake();
+  });
+
+  video.addEventListener("pause", updateStatus);
+  video.addEventListener("volumechange", updateStatus);
+  video.addEventListener("loadedmetadata", fitVideo);
+
+  app.addEventListener("pointermove", wake);
+  app.addEventListener("pointerdown", wake);
+  app.addEventListener("focusin", wake);
+  $("toolbar").addEventListener("pointerleave", wake);
+
+  window.addEventListener("resize", fitVideo);
+
+  document.addEventListener("fullscreenchange", () => {
+    fitVideo();
+    wake();
+  });
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(fitVideo).observe(screen);
+  }
+
+  if (navigator.mediaDevices?.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+      clearTimeout(deviceTimer);
+
+      deviceTimer = setTimeout(() => {
+        if (!busy) {
+          refreshDevices().catch(() => {});
+        }
+      }, 500);
+    });
+  }
+
+  window.addEventListener("pagehide", () => {
+    ++operation;
+    clearTimeout(hideTimer);
+    clearTimeout(deviceTimer);
+    releaseStream();
+  });
+
+  restoreSettings();
+  applyVolume();
+  fitVideo();
+  updateStatus();
+
+  if (navigator.mediaDevices?.enumerateDevices) {
+    refreshDevices().catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
